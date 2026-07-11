@@ -1,0 +1,17 @@
+#reuirements.txt
+torch
+transformers==4.40.2
+datasets==2.19.1
+peft==0.10.0
+accelerate==0.29.3
+trl==0.8.6
+bitsandbytes==0.43.1
+protobuf
+sentencepiece
+pandas
+numpy
+scipy
+scikit-learn
+tqdm
+huggingface_hub
+safetensors

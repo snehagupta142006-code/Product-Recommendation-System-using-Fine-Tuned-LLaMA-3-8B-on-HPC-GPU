@@ -1,0 +1,38 @@
+#generate.py
+import pandas as pd
+from transformers import AutoTokenizer, AutoModelForCausalLM
+import torch
+
+MODEL_PATH = "llama_finetuned"
+
+def main():
+
+    df = pd.read_csv("data/UK_DATASET.csv")
+
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH)
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL_PATH,
+        torch_dtype=torch.float16,
+        device_map="auto"
+    )
+
+    recommendations = []
+
+    for _, row in df.iterrows():
+
+        prompt = f"""
+Recommend 3 complementary products for:
+Title: {row['title']}
+Brand: {row['brand']}
+Color: {row['color']}
+"""
+
+        inputs = tokenizer(prompt, return_tensors="pt").to("cuda")
+        output = model.generate(**inputs, max_new_tokens=150)
+
+        recommendations.append(tokenizer.decode(output[0], skip_special_tokens=True))
+
+    df["recommendations"] = recommendations
+    df.to_csv("final_recommendations.csv", index=False)
+
+if _name_ == "_main_":

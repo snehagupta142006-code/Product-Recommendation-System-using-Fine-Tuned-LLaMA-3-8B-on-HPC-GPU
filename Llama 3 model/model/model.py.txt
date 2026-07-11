@@ -1,0 +1,71 @@
+# model.py
+
+import torch
+from transformers import AutoTokenizer, AutoModelForCausalLM
+
+def load_llama():
+    model_name = "/home/jiya.119873/Meta-Llama-3-8B"
+
+    tokenizer = AutoTokenizer.from_pretrained(model_name, local_files_only = True , trust_remote_code = True)
+
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token=tokenizer.eos_token
+
+    model = AutoModelForCausalLM.from_pretrained(
+        model_name,
+        device_map="auto",
+        torch_dtype=torch.float32,
+        local_files_only=True,
+        trust_remote_code=True
+    )
+
+    return tokenizer, model
+
+
+def generate_recommendation(tokenizer, model, product_info):
+
+    prompt = f"""
+    You are a product recommendation system.
+
+    Based on the following product information:
+    {product_info}
+
+    Recommend 3 similar or complementary products.
+    """
+
+    prompt = str(prompt)
+    prompt = prompt.replace("\n"," ").strip()
+
+    inputs = tokenizer(
+             prompt,
+             return_tensors="pt",
+             truncation=True,
+             max_length=512
+    ).to("cuda")
+
+    output = model.generate(
+                            **inputs,
+                            max_new_tokens=100,
+                            do_sample=False,
+                            temperature=0.7,
+                            pad_token_id=tokenizer.eos_token_id
+                            )
+
+    decoded = tokenizer.decode(output[0], skip_special_tokens=True)
+
+    text = decoded.split("Recommend 3 similar or complementary products.")[-1]
+
+    lines = text.strip().split("\n")
+
+    recommendations = recommendations[]
+    for line in lines:
+        line = line.strip()
+        if line:
+           recommendations.append(line)
+
+    recommendations = recommendations[:3]
+
+    while len(recommendations) < 3:
+          recommnedations.append("N/A")
+
+    return recommendations

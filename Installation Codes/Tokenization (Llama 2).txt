@@ -1,0 +1,137 @@
+from huggingface_hub import login
+login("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")
+
+import os
+import math
+import torch
+import pandas as pd
+from huggingface_hub import login
+from transformers import AutoTokenizer, AutoModelForCausalLM, BitsAndBytesConfig
+
+# 🔐 Hugging Face Login (token paste karo)
+login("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")
+
+MODEL_ID = "meta-llama/Llama-2-7b-chat-hf"
+
+# 🔹 Chat format function
+def format_llama2_chat(system_prompt, user_prompt):
+    return (
+        "<s>[INST] <<SYS>>\n"
+        f"{system_prompt}\n"
+        "<</SYS>>\n\n"
+        f"{user_prompt} [/INST]"
+    )
+
+# 🔥 4-bit Quantization Config
+bnb_config = BitsAndBytesConfig(
+    load_in_4bit=True,
+    bnb_4bit_quant_type="nf4",
+    bnb_4bit_use_double_quant=True,
+    bnb_4bit_compute_dtype=torch.float16,
+)
+
+# 🔹 Load tokenizer & model
+tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
+
+model = AutoModelForCausalLM.from_pretrained(
+    MODEL_ID,
+    device_map="auto",
+    quantization_config=bnb_config,
+)
+
+model.eval()
+
+# 🔹 Input prompt
+system = "You are a helpful assistant."
+user = "Explain feature scaling and why it matters in machine learning."
+
+prompt = format_llama2_chat(system, user)
+inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
+
+# 🔹 Generate output + scores
+with torch.no_grad():
+    outputs = model.generate(
+        **inputs,
+        max_new_tokens=120,
+        do_sample=False,
+        return_dict_in_generate=True,
+        output_scores=True,
+    )
+
+# 🔹 Print generated text
+print("\n=== GENERATED TEXT ===\n")
+print(tokenizer.decode(outputs.sequences[0], skip_special_tokens=True))
+
+# 🔹 Token analysis
+input_len = inputs.input_ids.shape[1]
+generated_ids = outputs.sequences[:, input_len:]
+
+transition_scores = model.compute_transition_scores(
+    outputs.sequences,
+    outputs.scores,
+    normalize_logits=True
+)
+
+rows = []
+entropies = []
+
+for step, (tok_id, logp, score_tensor) in enumerate(
+    zip(generated_ids[0], transition_scores[0][-generated_ids.shape[1]:], outputs.scores),
+    start=1
+):
+    token = tokenizer.decode(tok_id)
+    logp = float(logp.cpu().item())
+    prob = math.exp(logp)
+
+    # 🔥 Entropy
+    probs = torch.softmax(score_tensor[0], dim=-1)
+    entropy = float(-(probs * torch.log(probs + 1e-12)).sum().cpu().item())
+    entropies.append(entropy)
+
+    # 🔥 Top-5 predictions
+    topk_probs, topk_ids = torch.topk(probs, k=5)
+    topk = [
+        (tokenizer.decode(tid).replace("\n", "\\n"), float(tp.cpu().item()))
+        for tid, tp in zip(topk_ids, topk_probs)
+    ]
+
+    rows.append({
+        "step": step,
+        "token": token,
+        "logprob": round(logp, 6),
+        "probability": round(prob, 6),
+        "entropy": round(entropy, 6),
+        "top5_candidates": topk,
+    })
+
+# 🔹 DataFrame
+df = pd.DataFrame(rows)
+
+print("\n=== TOKEN-LEVEL STATS ===\n")
+print(df[["step", "token", "logprob", "probability", "entropy"]].to_string(index=False))
+
+# 🔹 Sequence-level stats
+seq_logprob = df["logprob"].sum()
+avg_logprob = df["logprob"].mean()
+perplexity = math.exp(-avg_logprob)
+avg_prob = df["probability"].mean()
+min_prob = df["probability"].min()
+max_prob = df["probability"].max()
+avg_entropy = sum(entropies) / len(entropies)
+
+print("\n=== SEQUENCE-LEVEL STATS ===\n")
+print(f"Sequence log-likelihood : {seq_logprob:.6f}")
+print(f"Average log-probability : {avg_logprob:.6f}")
+print(f"Perplexity              : {perplexity:.6f}")
+print(f"Average token prob      : {avg_prob:.6f}")
+print(f"Min token prob          : {min_prob:.6f}")
+print(f"Max token prob          : {max_prob:.6f}")
+print(f"Average entropy         : {avg_entropy:.6f}")
+
+# 🔹 Top-5 tokens per step
+print("\n=== TOP-5 NEXT TOKEN PREDICTIONS ===\n")
+for _, row in df.iterrows():
+    print(f"Step {row['step']:>2} | token={row['token']!r}")
+    for tok, p in row["top5_candidates"]:
+        print(f"   {tok!r:20s}  {p:.6f}")
+    print()

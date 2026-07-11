@@ -1,0 +1,35 @@
+#preprocess.py
+import pandas as pd
+from datasets import Dataset
+
+def load_and_prepare_data(csv_path):
+
+    df = pd.read_csv(csv_path)
+
+    df = df[["title", "brand", "color", "size", "material", "price", "desc"]]
+    df = df.dropna()
+
+    def format_row(row):
+        return {
+            "text": f"""### Instruction:
+Generate a high-quality ecommerce product description.
+
+### Input:
+Title: {row['title']}
+Brand: {row['brand']}
+Color: {row['color']}
+Size: {row['size']}
+Material: {row['material']}
+Price: {row['price']}
+
+### Response:
+{row['desc']}"""
+        }
+
+    dataset = Dataset.from_pandas(df)
+    dataset = dataset.map(format_row)
+
+    split = dataset.train_test_split(test_size=0.2, seed=42)
+    train_val = split["train"].train_test_split(test_size=0.125, seed=42)
+
+    return train_val["train"], train_val["test"], split["test"]
